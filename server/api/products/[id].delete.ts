@@ -1,4 +1,5 @@
 import { db } from "../../../prisma/db";
+import { del } from "@vercel/blob";
 import { unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { verifySession } from "../../utils/session";
@@ -38,10 +39,14 @@ export default defineEventHandler(async (event) => {
     .delete();
 
   if (product.imageUrl) {
-    const filename = product.imageUrl.split("/").pop();
+    if (process.env.VERCEL === "1" && product.imageUrl.startsWith("https://")) {
+      await del(product.imageUrl).catch(() => {});
+    } else {
+      const filename = product.imageUrl.split("/").pop();
 
-    if (filename && /^[\w-]+\.(jpg|png|webp)$/.test(filename)) {
-      await unlink(join('/app/uploads', filename)).catch(() => {});
+      if (filename && /^[\w-]+\.(jpg|png|webp)$/.test(filename)) {
+        await unlink(join("/app/uploads", filename)).catch(() => {});
+      }
     }
   }
 

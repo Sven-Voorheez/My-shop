@@ -1,3 +1,4 @@
+import { put } from '@vercel/blob'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
@@ -44,12 +45,24 @@ export default defineEventHandler(async (event) => {
     : detectedType.mime === 'image/webp' ? '.webp'
     : '.jpg'
 
-  const uploadDir = '/app/uploads';
-
-  await mkdir(uploadDir, { recursive: true })
-
   const filename = `${randomUUID()}${extension}`
 
+  // Production: Vercel Blob
+  if (process.env.VERCEL === '1') {
+    const blob = await put(`products/${filename}`, file.data, {
+      access: 'public',
+      contentType: detectedType.mime,
+    })
+
+    return {
+      imageUrl: blob.url,
+    }
+  }
+
+  // Local development: Docker / filesystem
+  const uploadDir = '/app/uploads'
+
+  await mkdir(uploadDir, { recursive: true })
   await writeFile(join(uploadDir, filename), file.data)
 
   return {
