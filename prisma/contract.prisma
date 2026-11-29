@@ -1,0 +1,32 @@
+// use prisma-8
+// Contract inferred from the live database schema. Edit as needed, then run `prisma contract emit`.
+
+model Product {
+  id          Int    @id(map: "Product_pkey") @default(autoincrement())
+  name        String
+  price       Float
+  category    String @default("Другое")
+  description String @default("")
+  imageUrl String @default("")
+}
+model Order {
+  id        Int         @id @default(autoincrement())
+  name      String
+  phone     String
+  address   String
+  total     Float
+  status    String      @default("Новый")
+  items     OrderItem[]
+  createdAt DateTime    @default(now())
+}
+
+model OrderItem {
+  id        Int     @id @default(autoincrement())
+  orderId   Int
+  productId Int
+  name      String
+  price     Float
+  quantity  Int
+
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
