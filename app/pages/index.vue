@@ -62,7 +62,9 @@ const cartCount = computed(() =>
 
 const priceFormatter = new Intl.NumberFormat('en-US', {
     style: 'currency',
-    currency: 'USD'
+    currency: 'USD',
+    minimumFractionDigits: 0, // $800 вместо $800.00
+    maximumFractionDigits: 2  // но $799.99 останется как есть
 })
 const formatPrice = (value: number) => priceFormatter.format(Number(value))
 
@@ -84,6 +86,9 @@ function handleAddToCart(product: Product) {
     notify(`«${product.name}» добавлен в корзину`)
 }
 
+/* ---------- Битые картинки → заглушка ---------- */
+const brokenImages = reactive(new Set<number>())
+
 /* ---------- Админ ---------- */
 const isAdmin = ref(false)
 
@@ -97,7 +102,10 @@ onMounted(async () => {
     }
 })
 
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+onBeforeUnmount(() => {
+    window.removeEventListener('keydown', onKeydown)
+    document.body.style.overflow = ''
+})
 
 function onKeydown(e: KeyboardEvent) {
     if (e.key === 'Escape') showAddModal.value = false
@@ -112,6 +120,11 @@ const imageUrl = ref('')
 const price = ref(0)
 const isAdding = ref(false)
 const isUploading = ref(false)
+
+// Блокируем прокрутку страницы под открытой модалкой (важно на телефонах)
+watch(showAddModal, open => {
+    document.body.style.overflow = open ? 'hidden' : ''
+})
 
 function resetAddForm() {
     name.value = ''
@@ -311,12 +324,12 @@ async function handleImageSelect(event: Event, mode: 'add' | 'edit') {
 
                 <div class="hero-actions">
                     <NuxtLink to="/favourites" class="action-link">
-                        <span class="action-icon">❤️</span>
+                        <span class="action-icon" aria-hidden="true">❤️</span>
                         <span>Избранное</span>
                         <span v-if="favorites.length" class="badge">{{ favorites.length }}</span>
                     </NuxtLink>
                     <NuxtLink to="/cart" class="action-link primary">
-                        <span class="action-icon">🛒</span>
+                        <span class="action-icon" aria-hidden="true">🛒</span>
                         <span>Корзина</span>
                         <span class="badge">{{ cartCount }}</span>
                     </NuxtLink>
@@ -341,31 +354,33 @@ async function handleImageSelect(event: Event, mode: 'add' | 'edit') {
                     </button>
                 </div>
 
-                <!-- Панель фильтров -->
-                <div class="toolbar">
-                    <div class="search-box">
-                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
-                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <circle cx="11" cy="11" r="7" />
-                            <path d="m20 20-3.5-3.5" />
-                        </svg>
-                        <input v-model="search" type="search" placeholder="Поиск товаров..."
-                            aria-label="Поиск товаров" />
+                <!-- Фильтры (на телефоне прилипают к верху экрана) -->
+                <div class="filters">
+                    <div class="toolbar">
+                        <div class="search-box">
+                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+                                stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="11" cy="11" r="7" />
+                                <path d="m20 20-3.5-3.5" />
+                            </svg>
+                            <input v-model="search" type="search" placeholder="Поиск товаров..."
+                                aria-label="Поиск товаров" />
+                        </div>
+
+                        <select v-model="sortOrder" aria-label="Сортировка">
+                            <option value="default">По умолчанию</option>
+                            <option value="asc">Цена ↑ дешевле</option>
+                            <option value="desc">Цена ↓ дороже</option>
+                        </select>
                     </div>
 
-                    <select v-model="sortOrder" aria-label="Сортировка">
-                        <option value="default">Без сортировки</option>
-                        <option value="asc">Сначала дешевле</option>
-                        <option value="desc">Сначала дороже</option>
-                    </select>
-                </div>
-
-                <div class="chips" role="tablist" aria-label="Категории">
-                    <button v-for="item in categories" :key="item" class="chip"
-                        :class="{ active: selectedCategory === item }" role="tab"
-                        :aria-selected="selectedCategory === item" @click="selectedCategory = item">
-                        {{ item === 'Все' ? 'Все категории' : item }}
-                    </button>
+                    <div class="chips" role="group" aria-label="Категории">
+                        <button v-for="item in categories" :key="item" type="button" class="chip"
+                            :class="{ active: selectedCategory === item }"
+                            :aria-pressed="selectedCategory === item" @click="selectedCategory = item">
+                            {{ item === 'Все' ? 'Все категории' : item }}
+                        </button>
+                    </div>
                 </div>
 
                 <!-- Загрузка: скелетоны -->
@@ -403,13 +418,19 @@ async function handleImageSelect(event: Event, mode: 'add' | 'edit') {
                     <article v-for="product in sortedProducts" :key="product.id" class="product-card">
                         <template v-if="editingId !== product.id">
                             <div class="product-image-wrapper">
-                                <img v-if="product.imageUrl" :src="product.imageUrl" :alt="product.name"
-                                    class="product-image" loading="lazy" />
-                                <div v-else class="product-icon">📦</div>
+                                <!-- Вся картинка кликабельна: удобно пальцем -->
+                                <NuxtLink :to="`/products/${product.id}`" class="image-link"
+                                    :aria-label="`Открыть: ${product.name}`">
+                                    <img v-if="product.imageUrl && !brokenImages.has(product.id)"
+                                        :src="product.imageUrl" :alt="product.name" class="product-image"
+                                        width="400" height="400" loading="lazy" decoding="async"
+                                        @error="brokenImages.add(product.id)" />
+                                    <div v-else class="product-icon" aria-hidden="true">📦</div>
+                                </NuxtLink>
 
                                 <span class="category-chip">{{ product.category }}</span>
 
-                                <button class="favorite-btn"
+                                <button type="button" class="favorite-btn"
                                     :class="{ active: favorites.includes(product.id) }"
                                     :aria-label="favorites.includes(product.id) ? 'Убрать из избранного' : 'Добавить в избранное'"
                                     @click="toggleFavorite(product.id)">
@@ -429,8 +450,8 @@ async function handleImageSelect(event: Event, mode: 'add' | 'edit') {
                                 <div class="product-bottom">
                                     <strong class="price">{{ formatPrice(product.price) }}</strong>
 
-                                    <button class="btn btn-primary btn-sm" @click="handleAddToCart(product)">
-                                        🛒 В корзину
+                                    <button class="btn btn-primary btn-sm btn-cart" @click="handleAddToCart(product)">
+                                        <span aria-hidden="true">🛒</span> В корзину
                                     </button>
                                 </div>
                             </div>
@@ -550,17 +571,27 @@ async function handleImageSelect(event: Event, mode: 'add' | 'edit') {
 .shop-page {
     position: relative;
     min-height: 100vh;
+    min-height: 100dvh;
     padding: 40px 6% 80px;
-    overflow: hidden;
+    /* clip вместо hidden: не ломает position: sticky у фильтров */
+    overflow-x: clip;
     color: var(--text);
     background: var(--bg);
+    -webkit-tap-highlight-color: transparent;
 }
 
 .container {
     position: relative;
     z-index: 1;
-    max-width: 1250px;
+    max-width: 1320px;
     margin: 0 auto;
+}
+
+/* Видимый фокус для клавиатуры */
+.shop-page :focus-visible,
+.modal-overlay :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
 }
 
 /* ---------- Фон ---------- */
@@ -628,7 +659,7 @@ async function handleImageSelect(event: Event, mode: 'add' | 'edit') {
 .hero h1 {
     max-width: 700px;
     margin: 20px 0 14px;
-    font-size: clamp(36px, 5.5vw, 62px);
+    font-size: clamp(32px, 5.5vw, 62px);
     line-height: 1.08;
     letter-spacing: -0.03em;
 }
@@ -667,11 +698,6 @@ async function handleImageSelect(event: Event, mode: 'add' | 'edit') {
     text-decoration: none;
     backdrop-filter: blur(8px);
     transition: transform 0.2s, border-color 0.2s, background 0.2s;
-}
-
-.action-link:hover {
-    transform: translateY(-2px);
-    border-color: var(--accent);
 }
 
 .action-link.primary {
@@ -749,7 +775,6 @@ async function handleImageSelect(event: Event, mode: 'add' | 'edit') {
     color: #fca5a5;
 }
 
-.btn:hover:not(:disabled) { filter: brightness(1.12); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* ---------- Панель фильтров ---------- */
@@ -762,6 +787,7 @@ async function handleImageSelect(event: Event, mode: 'add' | 'edit') {
 .search-box {
     position: relative;
     flex: 1;
+    min-width: 0;
     color: var(--muted);
 }
 
@@ -815,6 +841,7 @@ async function handleImageSelect(event: Event, mode: 'add' | 'edit') {
     padding-bottom: 4px;
     overflow-x: auto;
     scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
 }
 
 .chips::-webkit-scrollbar { display: none; }
@@ -830,10 +857,9 @@ async function handleImageSelect(event: Event, mode: 'add' | 'edit') {
     font: inherit;
     font-size: 14px;
     font-weight: 600;
+    white-space: nowrap;
     transition: all 0.2s;
 }
-
-.chip:hover { color: var(--text); border-color: var(--border-strong); }
 
 .chip.active {
     border-color: transparent;
@@ -859,30 +885,31 @@ async function handleImageSelect(event: Event, mode: 'add' | 'edit') {
     transition: transform 0.25s, border-color 0.25s, box-shadow 0.25s;
 }
 
-.product-card:hover {
-    transform: translateY(-6px);
-    border-color: rgba(56, 189, 248, 0.55);
-    box-shadow: 0 18px 40px -18px rgba(56, 189, 248, 0.35);
-}
-
+/* ---------- Фото товара ---------- */
 .product-image-wrapper {
     position: relative;
-    display: grid;
-    height: 230px;
-    padding: 16px;
+    aspect-ratio: 5 / 4;
     overflow: hidden;
+    /* мягкий «студийный» фон вместо глухого белого */
+    background: radial-gradient(circle at 50% 30%, #ffffff 0%, #eaf0f8 70%, #dde6f2 100%);
+}
+
+.image-link {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    padding: 8%;
     place-items: center;
-    background: #f8fafc;
 }
 
 .product-image {
     width: 100%;
     height: 100%;
     object-fit: contain;
+    /* белый фон у фото растворяется в «студийном» фоне */
+    mix-blend-mode: multiply;
     transition: transform 0.4s;
 }
-
-.product-card:hover .product-image { transform: scale(1.06); }
 
 .product-icon {
     display: grid;
@@ -890,7 +917,7 @@ async function handleImageSelect(event: Event, mode: 'add' | 'edit') {
     height: 100%;
     place-items: center;
     border-radius: 12px;
-    background: #1e293b;
+    background: #cbd5e1;
     font-size: 56px;
 }
 
@@ -898,13 +925,18 @@ async function handleImageSelect(event: Event, mode: 'add' | 'edit') {
     position: absolute;
     top: 12px;
     left: 12px;
+    max-width: calc(100% - 68px);
     padding: 5px 11px;
+    overflow: hidden;
     border-radius: 999px;
     background: rgba(7, 11, 22, 0.78);
     color: var(--accent);
     font-size: 12px;
     font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     backdrop-filter: blur(6px);
+    pointer-events: none;
 }
 
 .favorite-btn {
@@ -924,7 +956,6 @@ async function handleImageSelect(event: Event, mode: 'add' | 'edit') {
     transition: transform 0.2s;
 }
 
-.favorite-btn:hover { transform: scale(1.12); }
 .favorite-btn.active { animation: pop 0.35s; }
 
 @keyframes pop {
@@ -945,6 +976,7 @@ async function handleImageSelect(event: Event, mode: 'add' | 'edit') {
     font-size: 18px;
     line-height: 1.3;
     -webkit-line-clamp: 2;
+    line-clamp: 2;
     -webkit-box-orient: vertical;
 }
 
@@ -957,12 +989,14 @@ async function handleImageSelect(event: Event, mode: 'add' | 'edit') {
     font-size: 14px;
     line-height: 1.5;
     -webkit-line-clamp: 2;
+    line-clamp: 2;
     -webkit-box-orient: vertical;
 }
 
 .details-link {
     display: inline-block;
     margin: 10px 0 0;
+    padding: 4px 0;
     color: var(--accent);
     font-size: 14px;
     font-weight: 600;
@@ -970,7 +1004,6 @@ async function handleImageSelect(event: Event, mode: 'add' | 'edit') {
 }
 
 .details-link span { display: inline-block; transition: transform 0.2s; }
-.details-link:hover span { transform: translateX(4px); }
 
 .product-bottom {
     display: flex;
@@ -985,6 +1018,30 @@ async function handleImageSelect(event: Event, mode: 'add' | 'edit') {
 .price {
     font-size: 22px;
     letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Hover-эффекты только там, где есть мышь (на телефонах «залипают») */
+@media (hover: hover) {
+    .action-link:hover {
+        transform: translateY(-2px);
+        border-color: var(--accent);
+    }
+
+    .btn:hover:not(:disabled) { filter: brightness(1.12); }
+    .chip:hover { color: var(--text); border-color: var(--border-strong); }
+
+    .product-card:hover {
+        transform: translateY(-6px);
+        border-color: rgba(56, 189, 248, 0.55);
+        box-shadow: 0 18px 40px -18px rgba(56, 189, 248, 0.35);
+    }
+
+    .product-card:hover .product-image { transform: scale(1.06); }
+    .favorite-btn:hover { transform: scale(1.12); }
+    .details-link:hover span { transform: translateX(4px); }
+    .close-btn:hover { color: var(--text); border-color: var(--accent); }
+    .file-input:hover { border-color: var(--accent); color: var(--accent); }
 }
 
 /* ---------- Админ ---------- */
@@ -1020,7 +1077,6 @@ async function handleImageSelect(event: Event, mode: 'add' | 'edit') {
     transition: border-color 0.2s, color 0.2s;
 }
 
-.file-input:hover { border-color: var(--accent); color: var(--accent); }
 .file-input input { display: none; }
 
 .upload-status { margin: 0; color: var(--accent); font-size: 14px; }
@@ -1052,7 +1108,6 @@ async function handleImageSelect(event: Event, mode: 'add' | 'edit') {
 
 /* ---------- Скелетон ---------- */
 .skeleton-card { pointer-events: none; }
-.skeleton-card:hover { transform: none; box-shadow: none; border-color: var(--border); }
 
 .skeleton {
     background: linear-gradient(90deg, #17223a 25%, #1f2d4a 50%, #17223a 75%);
@@ -1064,7 +1119,7 @@ async function handleImageSelect(event: Event, mode: 'add' | 'edit') {
     to { background-position: -200% 0; }
 }
 
-.skeleton-img { height: 230px; }
+.skeleton-img { aspect-ratio: 5 / 4; }
 .skeleton-body { display: grid; gap: 12px; padding: 18px; }
 .skeleton-line { height: 14px; border-radius: 7px; }
 .skeleton-line.short { width: 40%; }
@@ -1106,8 +1161,9 @@ async function handleImageSelect(event: Event, mode: 'add' | 'edit') {
 .modal-header p { margin: 0; color: var(--muted); }
 
 .close-btn {
-    width: 36px;
-    height: 36px;
+    flex-shrink: 0;
+    width: 40px;
+    height: 40px;
     border: 1px solid var(--border-strong);
     border-radius: 50%;
     background: var(--surface-2);
@@ -1115,8 +1171,6 @@ async function handleImageSelect(event: Event, mode: 'add' | 'edit') {
     cursor: pointer;
     transition: color 0.2s, border-color 0.2s;
 }
-
-.close-btn:hover { color: var(--text); border-color: var(--accent); }
 
 .add-form { display: grid; gap: 14px; }
 .add-form textarea,
@@ -1155,6 +1209,7 @@ async function handleImageSelect(event: Event, mode: 'add' | 'edit') {
 /* ---------- Анимации ---------- */
 .grid-enter-active,
 .grid-leave-active { transition: all 0.3s; }
+.grid-move { transition: transform 0.3s; }
 .grid-enter-from,
 .grid-leave-to { opacity: 0; transform: scale(0.94); }
 .grid-leave-active { position: absolute; }
@@ -1177,44 +1232,127 @@ async function handleImageSelect(event: Event, mode: 'add' | 'edit') {
     * { animation: none !important; transition: none !important; }
 }
 
-/* ---------- Адаптив ---------- */
-@media (max-width: 750px) {
-    .toolbar { flex-direction: column; }
-    .toolbar select { width: 100%; }
+/* ---------- Адаптив: большие экраны ---------- */
+@media (min-width: 1500px) {
+    .products-grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 26px; }
+}
 
-    .hero { text-align: center; justify-content: center; }
+/* ---------- Адаптив: планшеты ---------- */
+@media (max-width: 750px) {
+    .hero { text-align: center; justify-content: center; margin-bottom: 36px; }
     .hero p { margin: 0 auto; }
     .hero-text { display: flex; flex-direction: column; align-items: center; }
 
+    /* две кнопки hero в один ряд на всю ширину */
+    .hero-actions {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        width: 100%;
+    }
+
+    .action-link { justify-content: center; padding: 14px 12px; }
+
     .section-heading { flex-wrap: wrap; }
+    .section-heading h2 { font-size: 26px; }
+
+    /* поиск и сортировка — в один ряд, блок прилипает к верху */
+    .filters {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        margin: 0 -14px 20px;
+        padding: 10px 14px 4px;
+        border-bottom: 1px solid var(--border);
+        background: rgba(7, 11, 22, 0.88);
+        backdrop-filter: blur(14px);
+    }
+
+    .toolbar { gap: 8px; margin-bottom: 10px; }
+    .toolbar select { width: 132px; min-width: 0; padding-right: 8px; }
+    .chips { margin-bottom: 8px; }
+
+    /* 16px — иначе iOS Safari приближает страницу при фокусе на поле */
+    .toolbar input,
+    .toolbar select,
+    .add-form input:not([type='file']),
+    .add-form textarea,
+    .edit-form input:not([type='file']),
+    .edit-form textarea { font-size: 16px; }
 }
 
+/* ---------- Адаптив: телефоны ---------- */
 @media (max-width: 600px) {
-    .shop-page { padding: 28px 14px 60px; }
+    .shop-page { padding: 24px 14px 60px; }
+
+    .section-heading .btn { width: 100%; }
 
     .products-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 12px;
     }
 
+    .product-card { border-radius: 16px; }
+
+    /* квадратное фото — больше места для товара на узкой карточке */
     .product-image-wrapper,
-    .skeleton-img { height: 160px; }
+    .skeleton-img { aspect-ratio: 1 / 1; }
+
+    .image-link { padding: 10%; }
+
+    .category-chip {
+        top: 8px;
+        left: 8px;
+        max-width: calc(100% - 52px);
+        padding: 3px 8px;
+        font-size: 10.5px;
+    }
+
+    .favorite-btn { top: 6px; right: 6px; width: 36px; height: 36px; font-size: 16px; }
 
     .product-info { padding: 12px; }
-    .product-info h3 { font-size: 15px; }
-    .price { font-size: 18px; }
+    .product-info h3 { margin-bottom: 6px; font-size: 14.5px; }
 
-    .product-bottom { align-items: stretch; flex-direction: column; }
-    .product-bottom .btn { width: 100%; }
+    .description { min-height: 0; font-size: 12.5px; line-height: 1.45; }
+
+    .details-link { margin-top: 6px; font-size: 13px; }
+
+    .product-bottom { align-items: stretch; flex-direction: column; gap: 8px; padding-top: 10px; }
+    .price { font-size: 17px; }
+    .product-bottom .btn { width: 100%; padding: 10px 8px; font-size: 13.5px; }
+
+    .skeleton-body { padding: 12px; }
 
     .admin-actions { flex-direction: column; padding: 0 12px 12px; }
 
-    .modal { padding: 20px; }
-    .toasts { right: 12px; left: 12px; bottom: 12px; }
+    /* модалка выезжает снизу, как «шторка» */
+    .modal-overlay { padding: 0; place-items: end center; }
+
+    .modal {
+        max-width: none;
+        max-height: 92vh;
+        max-height: 92dvh;
+        padding: 20px 18px calc(20px + env(safe-area-inset-bottom));
+        overflow-y: auto;
+        border-bottom: none;
+        border-radius: 22px 22px 0 0;
+    }
+
+    .modal-enter-from .modal,
+    .modal-leave-to .modal { transform: translateY(40px); }
+
+    .toasts {
+        right: 12px;
+        left: 12px;
+        bottom: calc(12px + env(safe-area-inset-bottom));
+    }
+
     .toast { max-width: none; }
 }
 
-@media (max-width: 360px) {
+/* ---------- Адаптив: очень узкие экраны ---------- */
+@media (max-width: 340px) {
     .products-grid { grid-template-columns: 1fr; }
+    .product-image-wrapper,
+    .skeleton-img { aspect-ratio: 5 / 4; }
 }
 </style>

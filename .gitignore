@@ -30,3 +30,6 @@ public/uploads/
 .env
 .env.*
 !.env.example
+
+.vercel
+.env*
